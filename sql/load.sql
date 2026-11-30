@@ -1,7 +1,14 @@
--- Project 1 (FX) — load fx_tidy.csv into PostgreSQL, idempotent.
+-- Project 1 (FX) — load data/fx_merged.csv into PostgreSQL, idempotent.
+-- Refactored from session-c-load-postgres-fx.sql at the start of
+-- Week 2 Session C. Same logic, only the \copy path changed:
+--   old: FROM 'fx_tidy.csv'
+--   new: FROM 'data/fx_merged.csv'  (run psql from the repo root)
+--
 -- Database: project1 (create it first, do NOT load into the Session A drill DB)
 --   CREATE DATABASE project1;  \c project1
--- Run this file in psql, then load the CSV twice: row count must NOT change.
+-- Run this file in psql from the repo root, then load the CSV twice:
+-- row count must NOT change.
+--   \i sql/load.sql
 --
 -- Table: fx_rates, natural key (currency, date)
 --   rate = units of currency per 1 USD (base USD, Frankfurter / ECB)
@@ -21,7 +28,7 @@ CREATE TABLE IF NOT EXISTS fx_rates (
 -- Staging load: re-runnable, ON CONFLICT does nothing on re-load.
 CREATE TEMP TABLE fx_staging (LIKE fx_rates);
 
-\copy fx_staging(currency, date, rate, inverse_rate, daily_change_pct, movement) FROM 'fx_tidy.csv' WITH (FORMAT csv, HEADER true, NULL '')
+\copy fx_staging(currency, date, rate, inverse_rate, daily_change_pct, movement) FROM 'data/fx_merged.csv' WITH (FORMAT csv, HEADER true, NULL '')
 
 INSERT INTO fx_rates
 SELECT * FROM fx_staging
