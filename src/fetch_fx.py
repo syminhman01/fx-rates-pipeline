@@ -1,77 +1,53 @@
-"""Project 1 (FX) — Week 2: fetch a wider window, write merged CSV.
-
-Refactored from session-c-fx-starter.py (Week 2) at the start of
-Week 2 Session C. Same logic, only paths changed:
-  old: run from repo root, writes fx_merged.csv next to the script
-  new: run from repo root as `python src/fetch_fx.py`,
-       writes data/fx_merged.csv
-
-Source: Frankfurter API (ECB reference rates), free, no key.
-  https://api.frankfurter.dev/v1/
-Window: 2026-10-05 .. 2026-10-22 (calendar)
-  => 14 business days only (no Sat/Sun rates), 3 currencies x 14 = 42 rows
-  key (currency, date). This file is a fresh fetch of the whole window,
-  NOT an append of Week 1 (21) + new (21) = 42 by append would double-count
-  the overlapping 2026-10-12..2026-10-20 week if done naively — merge by key.
-
-Output: data/fx_merged.csv, same columns as Week 1 data/fx_tidy.csv:
-  currency,date,rate,inverse_rate,daily_change_pct,movement
-daily_change_pct is vs the previous business day IN THIS FILE.
-
-Run: python src/fetch_fx.py
-Then: python tests/check_fx_merged.py
-"""
-import csv
+import pandas as pd
+import requests 
 import json
-import urllib.request
+import numpy as np
 from pathlib import Path
 
 BASE = "USD"
-CURRENCIES = ["EUR", "GBP", "JPY"]
+CURRENCIES = ["EUR","GBP","JPY"]
 START = "2026-10-05"
 END = "2026-10-22"
-ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "data" / "fx_merged.csv"
 
+root = Path(__file__).parent.parent
 
-def fetch(start, end):
-    url = (f"https://api.frankfurter.dev/v1/{start}..{end}"
-           f"?base={BASE}&symbols={','.join(CURRENCIES)}")
-    with urllib.request.urlopen(url, timeout=30) as resp:
-        return json.load(resp)
+def fetch_fx_data(start, end):
+    url = f"https://api.frankfurter.dev/v1/{start}..{end}?base={BASE}&symbols={','.join(CURRENCIES)}"
+   
+    with requests.get(url, timeout=30) as response:
+        print(response.status_code)
+        if response.status_code ==200:
+            data = response.json()
+            return data
 
+def tidy_fx_data(data):
+    # Add any data tidying logic here
+    df = pd.DataFrame(data['rates']).T
+    df.reset_index(inplace=True)
+    df.rename(columns={'index':'date'},inplace=True)
+    
+    #Dùng melt với id_vars là date, 3 cột tiền tệ gộp lại thành 2 cột mới là currency và rate. Đây là bước biến 14 cột ngày thành 42 dòng quan sát.
+    df = df.melt(id_vars='date', var_name='currency', value_name='rate')
+    df = df.sort_values(by=['currency', 'date']).reset_index(drop=True)
 
-def tidy(data):
-    rates = data["rates"]
-    rows = []
-    prev = {}
-    for date in sorted(rates):
-        for cur in sorted(rates[date]):
-            rate = rates[date][cur]
-            inv = round(1 / rate, 6)
-            if cur in prev:
-                ch = round((rate - prev[cur]) / prev[cur] * 100, 4)
-                mv = "up" if ch > 0 else "down" if ch < 0 else "flat"
-                ch_s = f"{ch:.4f}"
-            else:
-                ch_s = ""
-                mv = "first"
-            rows.append([cur, date, rate, inv, ch_s, mv])
-            prev[cur] = rate
-    rows.sort(key=lambda r: (r[0], r[1]))
-    return rows
+    inverse_rate = round(1/df['rate'],6)
+    df['inverse_rate'] = inverse_rate
 
+    ## Nhóm theo currency, rồi lấy rate dòng trước trong cùng nhóm bằng shift(1). Đây chính là “hôm trước” mà bạn đã nghĩ ở dàn ý trước, chỉ khác là pandas làm bằng shift thay vì dict prev.
+    df['prev_rate'] = df.groupby('currency')['rate'].shift(1)
+    df['daily_change_pct'] = ((df['rate'] - df['prev_rate']) / df['prev_rate']*100).round(4)
+    df['movement'] = np.where(df['daily_change_pct'].isna(),'first',
+                              np.where(df['daily_change_pct'] > 0, 'up', 
+                              np.where(df['daily_change_pct'] < 0, 'down', 'flat')))
+    df = df[['currency', 'date', 'rate', 'inverse_rate', 'daily_change_pct', 'movement']]
+    return df
+    
 
 def main():
-    rows = tidy(fetch(START, END))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["currency", "date", "rate", "inverse_rate",
-                    "daily_change_pct", "movement"])
-        w.writerows(rows)
-    print(f"Wrote {OUT.relative_to(ROOT)}: {len(rows)} rows")
-
-
+    data = fetch_fx_data(START, END)
+    df_tidy =tidy_fx_data(data)
+    print(df_tidy)
+    df_tidy.to_csv(root/"data/fx_merged.csv",index=False)
 if __name__ == "__main__":
-    main()
+    main()       
+   

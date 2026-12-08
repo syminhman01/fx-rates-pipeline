@@ -34,8 +34,12 @@
 - Rule: always run from the repo root, so `data/...` and `sql/...`
   relative paths resolve. `python src/fetch_fx.py`,
   `python tests/check_fx_merged.py`, psql `\i sql/load.sql`.
+- Rebuilt 05–08/12/2026 from scratch, understand-first: fetch uses
+  pandas + requests, tidy by transpose → melt → sort → per-currency shift.
 
 ## Idempotence
-- Load uses staging + `INSERT ... ON CONFLICT (currency, date) DO NOTHING`.
+- Load uses staging + `INSERT ... ON CONFLICT (currency, date) DO UPDATE`.
+  Week 1 used `DO NOTHING`, but Week 2 must use `DO UPDATE` because
+  EUR 12/10 change differs from v0 (see Windows above).
 - Re-running the fetch and re-running the load must not change the
   row count (21 in v0, 42 in v1).
